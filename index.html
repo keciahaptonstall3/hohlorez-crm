@@ -444,6 +444,11 @@ const MSK = 3 * 3600e3;
 const fmt = (ts, f) => { if (!ts) return '—'; const d = new Date(ts + MSK), p = n => String(n).padStart(2, '0');
   const dd = p(d.getUTCDate()) + '.' + p(d.getUTCMonth() + 1), hm = p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
   return f === 'd' ? dd : f === 'dy' ? dd + '.' + d.getUTCFullYear() : dd + ' ' + hm; };
+function flightOffset() { return ME && ME.u === 'saygoida' ? 7 * 3600e3 : MSK; }
+function flightZoneLabel() { return ME && ME.u === 'saygoida' ? 'Дананг (UTC+7)' : 'МСК'; }
+function flightFmt(ts, f) { return ts ? fmt(Number(ts) + flightOffset() - MSK, f) : '—'; }
+function flightFullTime(ts) { return flightFmt(ts, 'dy') + ', ' + flightFmt(ts).slice(-5) + ' · ' + flightZoneLabel(); }
+function flightInputTime(value) { return Date.parse(value + (flightOffset() === MSK ? '+03:00' : '+07:00')); }
 const money = n => '$' + (Math.round(n * 100) / 100).toLocaleString('ru-RU');
 const STE = { 'В работе': ['🟡', 'w'], 'В пути': ['✈️', 't'], 'Доехал': ['✅', 'd'], 'Архив': ['🗄', 'z'] };
 const UID = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || 0;
@@ -1194,7 +1199,7 @@ function flightCountdownState(ts, now = Date.now()) {
 function flightCountdownHtml(c) {
   if (!activeCandidate(c) || !Number.isFinite(Number(c.fly)) || !(Number(c.fly) > 0)) return '';
   const state = flightCountdownState(c.fly);
-  return '<span class="flight-countdown ' + state.tone + '" data-flight-countdown="' + Number(c.fly) + '" title="Вылет: ' + esc(fmt(c.fly, 'dy')) + ' МСК">' + state.text + '</span>';
+  return '<span class="flight-countdown ' + state.tone + '" data-flight-countdown="' + Number(c.fly) + '" title="Вылет: ' + esc(flightFullTime(c.fly)) + '">' + state.text + '</span>';
 }
 function refreshFlightCountdowns() {
   if (document.hidden) return;
@@ -1210,7 +1215,7 @@ function creatorBadgeHtml(c) { return c.addedByMe === true ? '<span class="added
 function itemHtml(c) {
   const te = (ME.teamList.find(t => t.t === c.t) || {}).e || '❔';
   const bits = [c.st === 'В работе' ? '' : c.st, te + ' ' + (c.t ? c.t.replace('Команда ', 'команда ') : 'без команды'), 'документы ' + c.docs.length + '/' + candidateDocs(c).length];
-  if (c.fly) bits.push('вылет ' + fmt(c.fly, 'd')); if (c.sp) bits.push(money(c.sp));
+  if (c.fly) bits.push('вылет ' + flightFmt(c.fly, 'd')); if (c.sp) bits.push(money(c.sp));
   return '<div class="item-wrap' + (c.addedByMe === true ? ' added-by-me' : '') + '"><button class="item" data-k="' + esc(c.k) + '"><div class="name">' + (ME.flagsEmo[c.c] || '🌍') + ' ' + esc(c.n) + '<span class="flags">' + flagSet(c) + '</span>' + flightCountdownHtml(c) + '</div>'
     + '<div class="days"><b>' + (c.days || 0) + '</b><span>' + (c.days === 1 ? 'день' : c.days >= 2 && c.days <= 4 ? 'дня' : 'дней') + '</span></div>'
     + '<div class="meta">' + creatorBadgeHtml(c) + bits.filter(Boolean).map(esc).join(', ') + '</div>'
@@ -1671,8 +1676,8 @@ function renderCandidateCard(c,k,preserve,savedScope,preview=false) {
       + '<button class="more" id="sf">Прислать все файлы в бот (' + c.files.length + ')</button>' : '<div class="sub" style="margin-top:10px">Файлов пока нет</div>') + '</div>';
   const visaH = '<div id="card-visa">' + (c.evisaPending ? '<div class="sec"><h2>eVisa · Индонезия</h2><div class="sub" role="status"><span class="spin"></span> Загружаю данные eVisa…</div></div>' : visaSection(c.evisa)) + '</div>';
   // вылет
-  const fv = c.fly ? new Date(c.fly + MSK).toISOString().slice(0, 16) : '';
-  let flyH = '<div class="sec"><h2>Вылет <small>по Москве</small></h2><div class="' + (c.fly ? 'flyv' : 'sub') + '">' + (c.fly ? fmt(c.fly, 'dy') + ', ' + fmt(c.fly).slice(6) : 'Дата не назначена') + '</div>'
+  const fv = c.fly ? new Date(c.fly + flightOffset()).toISOString().slice(0, 16) : '';
+  let flyH = '<div class="sec"><h2>Вылет <small>' + (flightOffset() === MSK ? 'по Москве' : 'по Данангу (UTC+7)') + '</small></h2><div class="' + (c.fly ? 'flyv' : 'sub') + '">' + (c.fly ? flightFullTime(c.fly) : 'Дата не назначена') + '</div>'
     + (c.can && !ME.taker ? '<div class="form"><div class="sub">' + (c.fly ? 'Изменить дату и время' : 'Нажмите на поле, чтобы выбрать дату и время') + '</div><input type="datetime-local" id="fly" value="' + fv + '"><div class="two"><button class="b main" id="flys">Сохранить</button><button class="b bad" id="flyx"' + (c.fly ? '' : ' disabled') + '>Удалить</button></div><div class="sub">Бот напомнит команде за сутки и утром в день вылета.</div></div>' : '') + '</div>';
   // траты
   let spH = '<div class="sec"><h2>Траты <small>лимит ' + money(ME.limit) + '</small></h2><div class="meter"><b>' + money(c.ok) + '</b>' + (c.wait ? '<span class="sub">ждут одобрения ' + money(c.wait) + '</span>' : '') + '</div>'
@@ -1861,8 +1866,8 @@ function bindCard(c, preservedFields = {}, preview = false) {
     if (await confirmP('Удалить вложение «' + b.dataset.fileType + '» из карточки? Если это последний файл этого документа, отметка о его наличии снимется.')) await run(b, 'deletefile', {file:b.dataset.deleteFile}, 'Вложение удалено');
   });
   const requireFlightComment = () => { if (c.cms.some(cm => String(cm[2] || '').trim())) return true; toast('Сначала добавьте хотя бы один комментарий кандидату'); const field = $('#cmt'); if (field) { field.scrollIntoView({block:'center'}); field.focus(); } return false; };
-  on('flys', async b => { if (!requireFlightComment()) return; if (!c.identityUploaded || (c.flightMissing || []).length) { await flightDocumentNudge(c); return; } const v = $('#fly').value; if (!v) return toast('Выберите дату и время'); const m = v.match(/(\d+)-(\d+)-(\d+)T(\d+):(\d+)/);
-    run(b, 'fly', { ts: Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) - MSK }, 'Вылет записан'); });
+  on('flys', async b => { if (!requireFlightComment()) return; if (!c.identityUploaded || (c.flightMissing || []).length) { await flightDocumentNudge(c); return; } const v = $('#fly').value; if (!v) return toast('Выберите дату и время');
+    run(b, 'fly', { ts: flightInputTime(v) }, 'Вылет записан'); });
   on('flyx', async b => { if (await confirmP('Удалить дату вылета?')) run(b, 'fly', { ts: 0 }, 'Дата удалена'); });
   let expenseBusy = false;
   on('sadd', async b => {
@@ -2475,11 +2480,12 @@ function iosCalendarParts(ts){return Object.fromEntries(iosMoscowCalendar.format
 function iosFullMoscowTime(ts){return iosMoscowDateYear.format(ts)+', '+iosMoscowClock.format(ts)+' МСК';}
 function iosFlightDate(value,now=Date.now()){
  const ts=iosTimestamp(value);if(ts===null)return 'Дата не указана';
- const flight=iosCalendarParts(ts),today=iosCalendarParts(now);
- const days=(Date.UTC(flight.year,flight.month-1,flight.day)-Date.UTC(today.year,today.month-1,today.day))/864e5;
- const date=days===0?'Сегодня':days===1?'Завтра':(flight.year===today.year?iosMoscowDate:iosMoscowDateYear).format(ts);
- return date+', '+iosMoscowClock.format(ts)+' МСК';
+ const offset=flightOffset(), flight=new Date(ts+offset), today=new Date(now+offset);
+ const days=(Date.UTC(flight.getUTCFullYear(),flight.getUTCMonth(),flight.getUTCDate())-Date.UTC(today.getUTCFullYear(),today.getUTCMonth(),today.getUTCDate()))/864e5;
+ const date=days===0?'Сегодня':days===1?'Завтра':flightFmt(ts,'dy');
+ return date+', '+flightFmt(ts).slice(-5)+' · '+flightZoneLabel();
 }
+
 function iosCommentAge(value,now=Date.now()){
  const ts=iosTimestamp(value);if(ts===null)return 'Дата не указана';
  const elapsed=now-ts;
@@ -2493,7 +2499,7 @@ function iosCommentAge(value,now=Date.now()){
 function iosTimeHtml(kind,value){
  const ts=iosTimestamp(value),label=kind==='flight'?iosFlightDate(ts):iosCommentAge(ts),cls=kind==='flight'?'ios-flight-date':'ios-comment-age';
  if(ts===null)return '<span class="'+cls+'">'+label+'</span>';
- return '<time class="'+cls+'" datetime="'+new Date(ts).toISOString()+'" data-ios-time="'+kind+'" data-timestamp="'+ts+'" title="'+esc(iosFullMoscowTime(ts))+'">'+esc(label)+'</time>';
+ return '<time class="'+cls+'" datetime="'+new Date(ts).toISOString()+'" data-ios-time="'+kind+'" data-timestamp="'+ts+'" title="'+esc(kind==='flight'?flightFullTime(ts):iosFullMoscowTime(ts))+'">'+esc(label)+'</time>';
 }
 function iosUpdateTimes(){
  if(!iosOn()||document.hidden)return;
