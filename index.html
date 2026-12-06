@@ -529,7 +529,7 @@ function saveCandidateFilters() {
 
 const CARD_READ_CACHE = new Map(), CARD_CACHE_TTL = 120000, CARD_CACHE_LIMIT = 20;
 let CARD_CACHE_EPOCH = 0, CARD_SESSION_VERIFIED = false;
-const CARD_WRITE_OPS = new Set(['interview','recentask','vino-share','vino-add','vino-comment','vino-spend','comment','docs','fly','spend','stage','ask','upload','deletefile','sendfiles','next','call','recall','add','take','wa','wano','inext','ires','infra','waping','evisa','relative-save','relative-delete','callrequest','addarrived','telegram','agentwrite']);
+const CARD_WRITE_OPS = new Set(['interview','recentask','vino-share','vino-add','vino-comment','vino-spend','comment','deletecomment','docs','fly','spend','stage','ask','upload','deletefile','sendfiles','next','call','recall','add','take','wa','wano','inext','ires','infra','waping','evisa','relative-save','relative-delete','callrequest','addarrived','telegram','agentwrite']);
 function clearCardReadCache() { CARD_READ_CACHE.clear(); CARD_CACHE_EPOCH++; }
 function cardCacheScope() { return ME ? JSON.stringify([UID,ME.u,ME.boss,ME.moderator,ME.taker,ME.teams,ME.language]) : ''; }
 function rememberCardRead(card, epoch) {
@@ -635,8 +635,10 @@ async function api(op, a, again) {
   if (AUTH_BLOCKED || (!AUTH_VERIFIED && op !== 'me')) throw authClosedError();
   const authEpoch = AUTH_EPOCH;
   const mutates = CARD_WRITE_OPS.has(op);
+  const invalidateComments = () => { if (op === 'deletecomment') { RECENT_SEQ++; RECENT = {data:null,items:[],next:null,y:0}; RECENT_HISTORY.clear(); RECENT_OPEN = null; } };
   if (mutates) clearCardReadCache();
-  let j;try { j = await crmTransport(op, a); } finally { if (mutates) clearCardReadCache(); }
+  invalidateComments();
+  let j;try { j = await crmTransport(op, a); } finally { if (mutates) clearCardReadCache(); invalidateComments(); }
   if (authEpoch !== AUTH_EPOCH || AUTH_BLOCKED) throw authClosedError();
   if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('Не удалось прочитать ответ сервера. Попробуйте позже.');
   if (j.err && /занята/.test(j.err) && !again && op !== 'agentwrite') { await new Promise(res => setTimeout(res, 2000)); return api(op, a, 1); }
@@ -1679,7 +1681,7 @@ function renderCandidateCard(c,k,preserve,savedScope,preview=false) {
       + '<input id="scm" placeholder="На что именно"><label class="sub">Фото чека. Для «Помощь семье» необязательно; для остальных трат от ' + money(ME.approve) + ' обязательно. Траты от этого порога уходят руководителю на одобрение.<input type="file" id="sck" accept="image/*" style="margin-top:6px"></label><button class="b main" id="sadd">Добавить трату</button></div>' : '') + '</div>';
   // комментарии
   let cmH = '<div class="sec"><div class="cm-head"><h2>Комментарии <small id="cm-search-count">' + c.cms.length + '</small></h2><input id="cm-search" type="search" aria-label="Поиск по комментариям кандидата" placeholder="Поиск"></div>' + (c.can ? '<div class="form" style="margin:0 0 8px"><textarea id="cmt" placeholder="Что нового и какой следующий шаг?"></textarea><button class="b main" id="cms">Сохранить</button></div>' : '')
-    + (c.cms.length ? '<ul class="list" id="cml">' + c.cms.map((x, i) => '<li' + (i >= 5 ? ' class="hid"' : '') + '><div class="who">' + staffHtml(x[1]) + ', ' + fmt(x[0]) + '</div>' + '<div class="cm-text">' + esc(x[2]) + '</div></li>').join('') + '</ul>' + (c.cms.length > 5 ? '<button class="more" id="cmm">Показать все (' + c.cms.length + ')</button>' : '') : '<div class="sub">Комментариев ещё нет</div>') + '<div class="sub hid" id="cm-search-empty" role="status">Ничего не найдено</div></div>';
+    + (c.cms.length ? '<ul class="list" id="cml">' + c.cms.map((x, i) => '<li' + (i >= 5 ? ' class="hid"' : '') + '><div class="who">' + staffHtml(x[1]) + ', ' + fmt(x[0]) + '</div>' + '<div class="cm-text">' + esc(x[2]) + '</div>' + (ME.u === 'wrkinrussia' && x[3] ? '<button type="button" class="b" data-cm-delete="' + esc(x[3]) + '" aria-label="Удалить комментарий" style="margin-top:8px">Удалить</button>' : '') + '</li>').join('') + '</ul>' + (c.cms.length > 5 ? '<button class="more" id="cmm">Показать все (' + c.cms.length + ')</button>' : '') : '<div class="sub">Комментариев ещё нет</div>') + '<div class="sub hid" id="cm-search-empty" role="status">Ничего не найдено</div></div>';
   // этап
   const A = [];
   if (c.can && c.t) {
@@ -1892,6 +1894,12 @@ function bindCard(c, preservedFields = {}, preview = false) {
       again('Комментарий сохранён', b.closest('.sec'));
     } catch (error) { if (active()) { status.textContent = error.message; hap('error'); } }
     finally { b.disabled = false; field.disabled = false; b.innerHTML = label; }
+  });
+  app.querySelectorAll('[data-cm-delete]').forEach(button => button.onclick = async () => {
+    if (!active() || button.disabled || ME.u !== 'wrkinrussia') return;
+    if (!(await confirmP('Удалить этот комментарий? Он исчезнет из карточки и ленты. Действие останется в журнале.'))) return;
+    if (!active()) return;
+    await run(button, 'deletecomment', {token:button.dataset.cmDelete}, 'Комментарий удалён');
   });
   const commentSearch = $('#cm-search'); let allComments = false;
   const filterComments = () => {
