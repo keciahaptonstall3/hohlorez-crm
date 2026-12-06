@@ -640,7 +640,7 @@ async function api(op, a, again) {
   if (AUTH_BLOCKED || (!AUTH_VERIFIED && op !== 'me')) throw authClosedError();
   const authEpoch = AUTH_EPOCH;
   const mutates = CARD_WRITE_OPS.has(op);
-  const invalidateComments = () => { if (op === 'deletecomment') { RECENT_SEQ++; RECENT = {data:null,items:[],next:null,y:0}; RECENT_HISTORY.clear(); RECENT_OPEN = null; } };
+  const invalidateComments = () => { if (op === 'deletecomment') { RECENTSEQ++; RECENT = {data:null,items:[],next:null,y:0}; RECENT_HISTORY.clear(); RECENT_OPEN = null; } };
   if (mutates) clearCardReadCache();
   invalidateComments();
   let j;try { j = await crmTransport(op, a); } finally { if (mutates) clearCardReadCache(); invalidateComments(); }
